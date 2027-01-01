@@ -30,7 +30,7 @@ final class CardDetector {
             int left = width;
             int right = 0;
             for (int x = width / 20; x < width - width / 20; x += samplingStep) {
-                if (isPaleGreen(pixels[x])) {
+                if (CardColor.isPaleGreen(pixels[x])) {
                     green++;
                     left = Math.min(left, x);
                     right = Math.max(right, x);
@@ -62,15 +62,6 @@ final class CardDetector {
         }
         if (top >= 0) addCard(cards, width, height, top, bottom);
         return cards;
-    }
-
-    static boolean isPaleGreen(int color) {
-        int red = (color >> 16) & 0xff;
-        int green = (color >> 8) & 0xff;
-        int blue = color & 0xff;
-        return green >= 170 && red >= 150 && blue >= 135
-                && green - red >= 7 && green - blue >= 3
-                && red - blue <= 75;
     }
 
     private static void addCard(List<Rect> cards, int width, int height, int top, int bottom) {

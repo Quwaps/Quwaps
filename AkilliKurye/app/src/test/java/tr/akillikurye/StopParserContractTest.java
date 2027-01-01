@@ -17,7 +17,7 @@ public final class StopParserContractTest {
     }
 
     private static void parsesSeparateFieldsAndKeepsDoorDigits() {
-        Delivery delivery = StopParser.parseCardLines(Arrays.asList(
+        Delivery delivery = OcrCardParser.parseCardLines(Arrays.asList(
                 line("17", 18, 30, 55),
                 line("Teslimat", 190, 25, 50),
                 line("Ada Yilmaz", 205, 58, 76),
@@ -36,28 +36,28 @@ public final class StopParserContractTest {
     }
 
     private static void rejectsOtherAppTextAndUnverifiedCards() {
-        List<StopParser.OcrLine> unrelated = Arrays.asList(
+        List<OcrCardParser.OcrLine> unrelated = Arrays.asList(
                 line("lub", 22, 30, 48),
                 line("ChatGPT", 180, 30, 60),
                 line("tGPT", 190, 80, 110));
-        check(StopParser.parseCardLines(unrelated, WIDTH, HEIGHT, true, true) == null,
+        check(OcrCardParser.parseCardLines(unrelated, WIDTH, HEIGHT, true, true) == null,
                 "unrelated app text created a delivery");
 
-        List<StopParser.OcrLine> cardWithoutLabel = Arrays.asList(
+        List<OcrCardParser.OcrLine> cardWithoutLabel = Arrays.asList(
                 line("17", 18, 30, 55),
                 line("Ada Yilmaz", 205, 58, 76),
                 line("Ornek Mah. 128 Sokak No: 47", 205, 92, 113),
                 line("2 Parca", 205, 164, 184));
-        check(StopParser.parseCardLines(cardWithoutLabel, WIDTH, HEIGHT, true, true) == null,
+        check(OcrCardParser.parseCardLines(cardWithoutLabel, WIDTH, HEIGHT, true, true) == null,
                 "card without a delivery label created a record");
-        check(StopParser.parseCardLines(cardWithoutLabel, WIDTH, HEIGHT, true, false) == null,
+        check(OcrCardParser.parseCardLines(cardWithoutLabel, WIDTH, HEIGHT, true, false) == null,
                 "partially visible card was accepted");
-        check(StopParser.parseCardLines(cardWithoutLabel, WIDTH, HEIGHT, false, true) == null,
+        check(OcrCardParser.parseCardLines(cardWithoutLabel, WIDTH, HEIGHT, false, true) == null,
                 "non-green screen area was accepted");
     }
 
     private static void keepsIncompleteValidatedCardsOutOfRoute() {
-        Delivery delivery = StopParser.parseCardLines(Arrays.asList(
+        Delivery delivery = OcrCardParser.parseCardLines(Arrays.asList(
                 line("23", 18, 30, 55),
                 line("Teslimat", 190, 25, 50),
                 line("Ornek Mah. 128. Sokak No: 47", 205, 92, 113),
@@ -69,22 +69,22 @@ public final class StopParserContractTest {
     }
 
     private static void identifiesPaleGreenCardsOnly() {
-        check(CardDetector.isPaleGreen(0xffd9ead3), "synthetic pale-green card color was not detected");
-        check(!CardDetector.isPaleGreen(0xffffffff), "white screen background was detected as a card");
+        check(CardColor.isPaleGreen(0xffd9ead3), "synthetic pale-green card color was not detected");
+        check(!CardColor.isPaleGreen(0xffffffff), "white screen background was detected as a card");
     }
 
     private static void mergesRepeatedStopReadsWithoutLosingOtherStops() {
-        Delivery partial = StopParser.parseCardLines(Arrays.asList(
+        Delivery partial = OcrCardParser.parseCardLines(Arrays.asList(
                 line("31", 18, 30, 55),
                 line("Teslimat", 190, 25, 50),
                 line("1 Parca", 205, 164, 184)), WIDTH, HEIGHT, true, true);
-        Delivery complete = StopParser.parseCardLines(Arrays.asList(
+        Delivery complete = OcrCardParser.parseCardLines(Arrays.asList(
                 line("31", 18, 30, 55),
                 line("Teslimat", 190, 25, 50),
                 line("Deniz Ornek", 205, 58, 76),
                 line("Yapay Mah. 62. Sokak No: 14", 205, 92, 113),
                 line("1 Parca", 205, 164, 184)), WIDTH, HEIGHT, true, true);
-        Delivery otherStop = StopParser.parseCardLines(Arrays.asList(
+        Delivery otherStop = OcrCardParser.parseCardLines(Arrays.asList(
                 line("32", 18, 30, 55),
                 line("Teslimat", 190, 25, 50),
                 line("Ece Ornek", 205, 58, 76),
@@ -99,8 +99,8 @@ public final class StopParserContractTest {
                 "more complete frame did not improve the existing stop record");
     }
 
-    private static StopParser.OcrLine line(String text, int left, int top, int bottom) {
-        return new StopParser.OcrLine(text, left, top, left + 180, bottom);
+    private static OcrCardParser.OcrLine line(String text, int left, int top, int bottom) {
+        return new OcrCardParser.OcrLine(text, left, top, left + 180, bottom);
     }
 
     private static void check(boolean condition, String message) {

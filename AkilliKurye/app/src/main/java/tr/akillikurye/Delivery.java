@@ -1,8 +1,5 @@
 package tr.akillikurye;
 
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.UUID;
@@ -27,36 +24,6 @@ final class Delivery {
     boolean delivered;
     boolean needsReview = true;
     String reviewReason = "OCR bilgileri doğrulanmadı";
-
-    JSONObject toJson() throws JSONException {
-        return new JSONObject().put("id", id).put("customer", customer).put("address", address)
-                .put("stopNumber", stopNumber).put("floor", floor).put("apartment", apartment)
-                .put("block", block).put("pieces", pieces).put("latitude", latitude)
-                .put("longitude", longitude).put("hasLocation", hasLocation)
-                .put("locationVerified", locationVerified).put("delivered", delivered).put("needsReview", needsReview)
-                .put("reviewReason", reviewReason);
-    }
-
-    static Delivery fromJson(JSONObject json) {
-        Delivery delivery = new Delivery();
-        delivery.id = json.optString("id", delivery.id);
-        delivery.customer = json.optString("customer", "");
-        delivery.address = json.optString("address", "");
-        delivery.stopNumber = json.optString("stopNumber", "");
-        delivery.floor = json.optString("floor", "");
-        delivery.apartment = json.optString("apartment", "");
-        delivery.block = json.optString("block", "");
-        delivery.pieces = json.optInt("pieces", 0);
-        delivery.latitude = json.optDouble("latitude", 0);
-        delivery.longitude = json.optDouble("longitude", 0);
-        delivery.hasLocation = json.optBoolean("hasLocation", false);
-        delivery.locationVerified = json.optBoolean("locationVerified", false);
-        delivery.delivered = json.optBoolean("delivered", false);
-        delivery.needsReview = json.optBoolean("needsReview", true);
-        delivery.reviewReason = json.optString("reviewReason",
-                delivery.needsReview ? "Eski OCR kaydı manuel doğrulama bekliyor" : "");
-        return delivery;
-    }
 
     String normalizedRecord() {
         return normalize(customer) + "|" + normalize(address) + "|" + normalize(floor) + "|"

@@ -18,18 +18,20 @@ dependencies {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
 
-def verifySyntheticOcrSamples = tasks.register('verifySyntheticOcrSamples', JavaExec) {
-    mainClass = 'tr.akillikurye.StopParserContractTest'
+def compileSyntheticOcrSamples = tasks.register('compileSyntheticOcrSamples', JavaCompile) {
+    source = files(
+            'src/main/java/tr/akillikurye/Delivery.java',
+            'src/main/java/tr/akillikurye/OcrCardParser.java',
+            'src/main/java/tr/akillikurye/OcrRecordMerger.java',
+            'src/main/java/tr/akillikurye/CardColor.java',
+            'src/test/java/tr/akillikurye/StopParserContractTest.java')
+    destinationDirectory = layout.buildDirectory.dir('synthetic-ocr/classes')
+    classpath = files()
+    options.release.set(17)
 }
 
-afterEvaluate {
-    def compileSyntheticOcrTests = tasks.findByName('compileDebugUnitTestJavaWithJavac')
-    if (compileSyntheticOcrTests == null) {
-        throw new GradleException('Android unit-test Java compiler task was not created')
-    }
-    verifySyntheticOcrSamples.configure {
-            dependsOn compileSyntheticOcrTests
-            classpath = files(compileSyntheticOcrTests.destinationDirectory) +
-                    files(compileSyntheticOcrTests.classpath)
-    }
+tasks.register('verifySyntheticOcrSamples', JavaExec) {
+    dependsOn compileSyntheticOcrSamples
+    classpath = files(compileSyntheticOcrSamples.flatMap { it.destinationDirectory })
+    mainClass = 'tr.akillikurye.StopParserContractTest'
 }

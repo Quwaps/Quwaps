@@ -28,7 +28,7 @@ final class DeliveryStore {
                 JSONArray records = new JSONArray(stored);
                 for (int i = 0; i < records.length(); i++) {
                     JSONObject record = records.optJSONObject(i);
-                    if (record != null) deliveries.add(Delivery.fromJson(record));
+                    if (record != null) deliveries.add(DeliveryJson.fromJson(record));
                 }
             } catch (JSONException exception) {
                 throw new IllegalStateException("Yerel teslimat kayıtları okunamadı", exception);
@@ -39,7 +39,7 @@ final class DeliveryStore {
                 for (int i = 0; i < records.length(); i++) {
                     JSONObject record = records.optJSONObject(i);
                     if (record == null) continue;
-                    Delivery delivery = Delivery.fromJson(record);
+                    Delivery delivery = DeliveryJson.fromJson(record);
                     delivery.needsReview = true;
                     delivery.hasLocation = false;
                     delivery.reviewReason = "v0.2 OCR kaydı manuel doğrulama bekliyor";
@@ -65,7 +65,7 @@ final class DeliveryStore {
     static void save(Context context, List<Delivery> deliveries) {
         JSONArray records = new JSONArray();
         try {
-            for (Delivery delivery : deliveries) records.put(delivery.toJson());
+            for (Delivery delivery : deliveries) records.put(DeliveryJson.toJson(delivery));
         } catch (JSONException exception) {
             throw new IllegalStateException("Teslimatlar yerel olarak kaydedilemedi", exception);
         }
