@@ -11,6 +11,8 @@ import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -52,14 +54,23 @@ public class MainActivity extends Activity {
     private static final int OSRM_CHUNK_SIZE = 50;
     private static final int NAVY = 0xff102b50;
     private static final int YELLOW = 0xffffc928;
+    private final Handler scanCountHandler = new Handler(Looper.getMainLooper());
+    private final Runnable scanCountRefresh = new Runnable() {
+        @Override public void run() {
+            updateScanCount();
+            if (!isFinishing()) scanCountHandler.postDelayed(this, 1000);
+        }
+    };
     private final List<Delivery> deliveries = new ArrayList<>();
     private final List<PhysicalStop> stops = new ArrayList<>();
 
     private LinearLayout root;
     private LinearLayout deliveryList;
+    private LinearLayout reviewList;
     private TextView status;
     private TextView metrics;
     private TextView routeSummary;
+    private TextView scanCount;
     private WebView map;
     private Spinner mapStopPicker;
     private List<Delivery> routeGeometry = new ArrayList<>();
@@ -86,6 +97,8 @@ public class MainActivity extends Activity {
             result.latitude = anchor.latitude;
             result.longitude = anchor.longitude;
             result.hasLocation = anchor.hasLocation;
+            result.locationVerified = anchor.locationVerified;
+            result.needsReview = anchor.needsReview;
             for (Delivery delivery : records) {
                 if (!delivery.customer.isEmpty()) {
                     if (!result.customer.isEmpty()) result.customer += ", ";
@@ -104,6 +117,17 @@ public class MainActivity extends Activity {
         deliveries.addAll(DeliveryStore.load(this));
         loadSavedRoute();
         render();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        scanCountHandler.removeCallbacks(scanCountRefresh);
+        scanCountHandler.post(scanCountRefresh);
+    }
+
+    @Override protected void onPause() {
+        scanCountHandler.removeCallbacks(scanCountRefresh);
+        super.onPause();
     }
 
     private void buildUi() {
@@ -127,7 +151,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         root.addView(title);
         TextView subtitle = new TextView(this);
-        subtitle.setText("ARAS PROD  •  v0.2");
+        subtitle.setText("ARAS PROD  •  v0.3");
         subtitle.setTextColor(0xff55677d);
         subtitle.setTextSize(13);
         root.addView(subtitle);
@@ -143,11 +167,19 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextColor(NAVY);
         root.addView(status);
+        scanCount = new TextView(this);
+        scanCount.setTextColor(NAVY);
+        scanCount.setTypeface(null, android.graphics.Typeface.BOLD);
+        scanCount.setPadding(0, 5, 0, 8);
+        root.addView(scanCount);
         addButton("Ekran taramasını başlat", this::startScan);
         addButton("Taramayı durdur / kayıtları al", () -> {
             stopService(new Intent(this, ScanService.class));
-            reload();
-            status.setText("OCR taraması durduruldu. Sarı uyarı işaretli kayıtları kontrol edin.");
+            scanCountHandler.postDelayed(() -> {
+                reload();
+                updateScanCount();
+                status.setText("Ekran yakalama kapatıldı. Belirsiz kayıtlar manuel kontrol listesinde.");
+            }, 300);
         });
         addButton("Konumları bul ve rotayı hesapla", this::calculateRoute);
         addButton("Mevcut GPS konumundan yeniden hesapla", this::calculateRoute);
@@ -197,6 +229,16 @@ public class MainActivity extends Activity {
         deliveryList = new LinearLayout(this);
         deliveryList.setOrientation(LinearLayout.VERTICAL);
         root.addView(deliveryList);
+        TextView reviewHeader = new TextView(this);
+        reviewHeader.setText("MANUEL KONTROL");
+        reviewHeader.setTextColor(NAVY);
+        reviewHeader.setTextSize(18);
+        reviewHeader.setTypeface(null, android.graphics.Typeface.BOLD);
+        reviewHeader.setPadding(0, 16, 0, 4);
+        root.addView(reviewHeader);
+        reviewList = new LinearLayout(this);
+        reviewList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(reviewList);
     }
 
     private void addButton(String label, Runnable action) {
@@ -215,6 +257,13 @@ public class MainActivity extends Activity {
     }
 
     private void startScan() {
+        routeGeometry.clear();
+        roadGeometry.clear();
+        hasRoadRoute = false;
+        roadDistanceMeters = 0;
+        saveRouteOrder(Collections.emptyList());
+        saveRoadGeometry();
+        status.setText("Android ekran paylaşımında yalnızca Aras Prod uygulamasını seçin.");
         startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class)
                 .createScreenCaptureIntent(), REQUEST_SCREEN_CAPTURE);
     }
@@ -224,7 +273,8 @@ public class MainActivity extends Activity {
         if (requestCode == REQUEST_SCREEN_CAPTURE && resultCode == RESULT_OK && data != null) {
             startForegroundService(new Intent(this, ScanService.class)
                     .putExtra("code", resultCode).putExtra("data", data));
-            Toast.makeText(this, "Aras Prod teslimat listesini açıp yavaşça kaydırın.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Yalnızca Aras Prod penceresini paylaşın; kartlar tamamen görünürken yavaşça kaydırın.",
+                    Toast.LENGTH_LONG).show();
         }
     }
 
@@ -274,7 +324,9 @@ public class MainActivity extends Activity {
                 geocodeMissing();
                 List<PhysicalStop> active = activeStops();
                 List<Delivery> points = new ArrayList<>();
-                for (PhysicalStop stop : active) if (stop.anchor.hasLocation) points.add(stop.representative());
+                for (PhysicalStop stop : active) {
+                    if (stop.anchor.isRouteEligible()) points.add(stop.representative());
+                }
                 List<Delivery> ordered = RouteOptimizer.nearestNeighborThenTwoOpt(startLatitude, startLongitude, points);
                 List<double[]> geometry = new ArrayList<>();
                 double distance = 0;
@@ -300,9 +352,13 @@ public class MainActivity extends Activity {
                     saveRouteOrder(ordered);
                     saveRoadGeometry();
                     render();
-                    status.setText(hasRoadRoute
-                            ? "Rota hazır. Yol ağırlığı OSRM ile hesaplandı; harita servisine yalnızca koordinatlar gönderildi."
-                            : "Yol servisine erişilemedi. Kuş uçuşu rota gösteriliyor; durakları haritada kontrol edin.");
+                    if (ordered.isEmpty()) {
+                        status.setText("Rota için doğrulanmış koordinat yok. Haritada durak seçip konumunu onaylayın.");
+                    } else {
+                        status.setText(hasRoadRoute
+                                ? "Rota hazır. OSRM'e yalnızca doğrulanmış koordinatlar gönderildi."
+                                : "Yol servisine erişilemedi. Yalnızca kuş uçuşu sırası gösteriliyor.");
+                    }
                 });
             } catch (Exception exception) {
                 runOnUiThread(() -> status.setText("Rota hesaplanamadı: " + exception.getMessage()));
@@ -328,7 +384,7 @@ public class MainActivity extends Activity {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
-        connection.setRequestProperty("User-Agent", "AkilliKurye/0.2");
+        connection.setRequestProperty("User-Agent", "AkilliKurye/0.3");
         try {
             int code = connection.getResponseCode();
             if (code != 200) throw new IllegalStateException("OSRM HTTP " + code);
@@ -369,6 +425,7 @@ public class MainActivity extends Activity {
                     delivery.latitude = found.get(0).getLatitude();
                     delivery.longitude = found.get(0).getLongitude();
                     delivery.hasLocation = true;
+                    delivery.locationVerified = false;
                 }
                 DeliveryStore.save(this, deliveries);
             }
@@ -378,7 +435,7 @@ public class MainActivity extends Activity {
     private List<PhysicalStop> activeStops() {
         Map<String, PhysicalStop> grouped = new LinkedHashMap<>();
         for (Delivery delivery : deliveries) {
-            if (delivery.delivered) continue;
+            if (delivery.delivered || delivery.needsReview) continue;
             String key = delivery.physicalStopKey();
             if (Delivery.normalize(delivery.buildingAddress()).isEmpty()) key = delivery.id;
             PhysicalStop stop = grouped.get(key);
@@ -388,7 +445,8 @@ public class MainActivity extends Activity {
                 grouped.put(key, stop);
             }
             stop.records.add(delivery);
-            if (!stop.anchor.hasLocation && delivery.hasLocation) stop.anchor = delivery;
+            if ((!stop.anchor.locationVerified && delivery.locationVerified)
+                    || (!stop.anchor.hasLocation && delivery.hasLocation)) stop.anchor = delivery;
         }
         return new ArrayList<>(grouped.values());
     }
@@ -398,7 +456,7 @@ public class MainActivity extends Activity {
         if (saved.isEmpty()) return;
         String[] ids = saved.split(",");
         for (String id : ids) for (Delivery delivery : deliveries) {
-            if (delivery.id.equals(id) && delivery.hasLocation && !delivery.delivered) routeGeometry.add(delivery);
+            if (delivery.id.equals(id) && delivery.isRouteEligible()) routeGeometry.add(delivery);
         }
         try {
             JSONArray geometry = new JSONArray(getSharedPreferences("local", MODE_PRIVATE)
@@ -448,10 +506,12 @@ public class MainActivity extends Activity {
         int parcels = 0;
         int completed = 0;
         int needsReview = 0;
+        int unverified = 0;
         for (Delivery delivery : deliveries) {
             parcels += delivery.pieces;
             if (delivery.delivered) completed++;
             if (delivery.needsReview) needsReview++;
+            else if (!delivery.locationVerified) unverified++;
         }
         String distanceLabel = hasRoadRoute ? String.format(Locale.getDefault(), "%.1f km yol", roadDistanceMeters / 1000)
                 : routeGeometry.size() > 1 ? String.format(Locale.getDefault(), "%.1f km kuş uçuşu",
@@ -459,7 +519,8 @@ public class MainActivity extends Activity {
         metrics.setText("KARGO  " + parcels + " parça     KALAN  " + stops.size()
                 + " durak     TESLİM  " + completed + "/" + deliveries.size());
         routeSummary.setText("Tahmini mesafe: " + distanceLabel + "    •    Manuel kontrol: " + needsReview
-                + "\nMavi çizgi: gerçek yol  •  kesik çizgi: kuş uçuşu");
+                + "    •    Konumu onaylanacak: " + unverified
+                + "\nMavi çizgi: gerçek yol  •  kesik çizgi: kuş uçuşu. Onaysız koordinatlar rotaya alınmaz.");
         status.setText("Ekran OCR kayıtları cihazda saklanır.");
 
         List<Delivery> options = new ArrayList<>();
@@ -477,6 +538,11 @@ public class MainActivity extends Activity {
         int index = 0;
         for (PhysicalStop stop : ordered) addStopCard(stop, ++index);
         updateMap(ordered);
+        reviewList.removeAllViews();
+        for (Delivery delivery : deliveries) {
+            if (delivery.needsReview && !delivery.delivered) addReviewCard(delivery);
+        }
+        updateScanCount();
     }
 
     private List<PhysicalStop> orderedStops() {
@@ -515,8 +581,8 @@ public class MainActivity extends Activity {
                     + "\n" + (delivery.address.isEmpty() ? "Adres kontrol edilmeli" : delivery.address)
                     + "\nAras durak: " + (delivery.stopNumber.isEmpty() ? "—" : delivery.stopNumber)
                     + "  •  Parça: " + (delivery.pieces == 0 ? "—" : delivery.pieces)
-                    + (delivery.needsReview ? "\n⚠ Manuel kontrol gerekli" : ""));
-            detail.setTextColor(delivery.needsReview ? 0xff9a5d00 : 0xff24364b);
+                    + (!delivery.locationVerified ? "\n⚠ Koordinat haritada doğrulanmadı" : ""));
+            detail.setTextColor(!delivery.locationVerified ? 0xff9a5d00 : 0xff24364b);
             card.addView(detail);
             Button edit = new Button(this);
             edit.setText("Kaydı düzenle");
@@ -543,6 +609,31 @@ public class MainActivity extends Activity {
             saveRoadGeometry();
             render();
         });
+    }
+
+    private void addReviewCard(Delivery delivery) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(12, 8, 12, 8);
+        card.setBackgroundColor(0xfffff4d6);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, 6, 0, 2);
+        reviewList.addView(card, params);
+        TextView text = new TextView(this);
+        text.setText("Aras durak: " + (delivery.stopNumber.isEmpty() ? "?" : delivery.stopNumber)
+                + "\n" + delivery.reviewReason);
+        text.setTextColor(0xff754b00);
+        card.addView(text);
+        Button edit = new Button(this);
+        edit.setText("Ad, adres ve parça bilgilerini doğrula");
+        card.addView(edit);
+        edit.setOnClickListener(view -> editDelivery(delivery));
+    }
+
+    private void updateScanCount() {
+        if (scanCount == null) return;
+        int count = getSharedPreferences("local", MODE_PRIVATE).getInt("scan_valid_stops", 0);
+        scanCount.setText("Bu taramada doğrulanan durak: " + count);
     }
 
     private void navigate(Delivery stop) {
@@ -593,10 +684,14 @@ public class MainActivity extends Activity {
                         delivery.pieces = 0;
                     }
                     delivery.needsReview = delivery.customer.isEmpty() || delivery.address.isEmpty()
-                            || delivery.stopNumber.isEmpty() || delivery.pieces <= 0;
+                            || delivery.stopNumber.isEmpty() || delivery.pieces <= 0
+                            || !Delivery.hasName(delivery.customer)
+                            || !Delivery.hasStreetAddress(delivery.address);
                     if (!previousAddress.equals(delivery.address)) {
                         delivery.hasLocation = false;
+                        delivery.locationVerified = false;
                     }
+                    delivery.reviewReason = delivery.needsReview ? "Manuel doğrulama tamamlanmadı" : "";
                     routeGeometry.clear();
                     roadGeometry.clear();
                     hasRoadRoute = false;
@@ -654,13 +749,14 @@ public class MainActivity extends Activity {
                 if (!stop.anchor.hasLocation) continue;
                 JSONObject marker = new JSONObject().put("number", i + 1)
                         .put("lat", stop.anchor.latitude).put("lon", stop.anchor.longitude);
+                marker.put("verified", stop.anchor.locationVerified);
                 markers.put(marker);
             }
             data.put("markers", markers).put("road", coordinatesJson(roadGeometry));
             JSONArray birdsEye = new JSONArray();
             if (hasStart) birdsEye.put(new JSONArray().put(startLatitude).put(startLongitude));
             for (PhysicalStop stop : ordered) {
-                if (stop.anchor.hasLocation) birdsEye.put(new JSONArray()
+                if (stop.anchor.isRouteEligible()) birdsEye.put(new JSONArray()
                         .put(stop.anchor.latitude).put(stop.anchor.longitude));
             }
             data.put("straight", birdsEye).put("roadEnabled", hasRoadRoute);
@@ -690,6 +786,7 @@ public class MainActivity extends Activity {
             delivery.latitude = latitude;
             delivery.longitude = longitude;
             delivery.hasLocation = true;
+            delivery.locationVerified = true;
         }
         DeliveryStore.save(this, deliveries);
         routeGeometry.clear();
@@ -718,7 +815,7 @@ public class MainActivity extends Activity {
                 + "var pins=L.layerGroup().addTo(map);"
                 + "map.on('click',function(e){window.location.href='akilli://pick?lat='+e.latlng.lat+'&lon='+e.latlng.lng});"
                 + "function renderMap(d){pins.clearLayers();road.setLatLngs(d.road||[]);straight.setLatLngs(d.straight||[]);"
-                + "(d.markers||[]).forEach(function(m){var icon=L.divIcon({className:'',html:'<div class=\"pin\">'+m.number+'</div>',"
+                + "(d.markers||[]).forEach(function(m){var icon=L.divIcon({className:'',html:'<div class=\"pin\" style=\"opacity:'+(m.verified?'1':'.55')+'\">'+m.number+'</div>',"
                 + "iconSize:[32,32],iconAnchor:[16,16]});L.marker([m.lat,m.lon],{icon:icon}).addTo(pins)});"
                 + "if(d.center)map.setView(d.center,12);"
                 + "else if((d.markers||[]).length)map.fitBounds(pins.getBounds().pad(0.15));}"

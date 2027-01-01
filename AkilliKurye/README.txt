@@ -1,21 +1,19 @@
-AKILLI KURYE — Android kaynak proje, v0.2
+AKILLI KURYE — Android kaynak proje, v0.3
 
-Android Studio ile AkilliKurye klasörünü açın. JDK 17, Android SDK 35 ve dahil edilen Gradle 8.9 Wrapper kullanılır. Paket kimliği tr.akillikurye, hedef API 35 ve versionCode 2'dir. Ana depodaki GitHub Actions iş akışı her push'ta, pull request'te veya elle başlatıldığında debug APK üretir; APK Actions çalışma sayfasında 30 gün saklanır.
+Android Studio ile AkilliKurye klasörünü açın. JDK 17, Android SDK 35 ve dahil edilen Gradle 8.9 Wrapper kullanılır. Paket kimliği tr.akillikurye, hedef API 35 ve versionCode 3'tür. GitHub Actions, sentetik OCR sözleşme testlerini çalıştırıp debug APK üretir.
 
-Kullanım:
-1. Ekran taramasını başlatın ve Android ekran paylaşımı iznini onaylayın.
-2. Aras Prod teslimat ekranında kartları yavaşça kaydırın; OCR satır ve bounding box konumlarını kullanarak kartları ayırır.
-3. Taramayı durdurduktan sonra sarı manuel kontrol uyarısı bulunan teslimatları doğrulayın. Ad, adres, Aras durak numarası, kat, daire, blok ve parça sayısı karttan çıkarılır; belirsiz alanlar elle düzenlenebilir.
-4. Konum izni verin ve "Konumları bul ve rotayı hesapla" düğmesine basın. Adres koordinatları cihazda saklanır. Kuş uçuşu Nearest Neighbor + 2-opt sırası ve OSRM yol geometrisi haritada ayrı çizgilerle gösterilir.
-5. Eksik/şüpheli konum için haritadan durağı seçin, haritada doğru noktaya dokunun. Teslimat tamamlandığında "Teslim edildi" ile kalan rotadan çıkarın; yeni GPS konumundan yeniden hesaplayın.
+OCR:
+- Sistem ekran paylaşımı seçicisinde yalnızca Aras Prod uygulamasını seçin. Uygulama Android'in tek-uygulama ekran paylaşımını kullanır; OCR, ekran metnini bütünüyle ayrıştırmaz. Görüntüdeki açık yeşil kartlar tespit edilip her kart ayrı kırpılır.
+- Ekran kenarına taşan kartlar atlanır; her kırpımda tek Teslimat etiketi ve sol sütunda tek durak numarası doğrulanmadan kayıt oluşmaz. Müşteri, adres ve parça bilgileri kart içindeki OCR bounding box konumlarından ayrılır.
+- Aynı orijinal durak numarası ikinci kez okunursa yeni kayıt açılmaz. Birden çok karede daha eksiksiz alanlar varsa manuel inceleme bekleyen kayıt güncellenir.
+- Eksik veya kart içi konumsal eşleşmesi belirsiz alanlar Manuel Kontrol listesine alınır ve rotaya giremez. Tarama sayacı yalnızca kart/etiket/durak numarası doğrulanan benzersiz durakları sayar. Taramayı durdurmak MediaProjection servisini, virtual display'i ve OCR kaynaklarını kapatır.
 
-Kayıtlar uygulamanın yerel SharedPreferences alanında tutulur. Tekrarlanan OCR taramaları durak numarası ve normalize edilmiş müşteri/adres/birim/parça bilgisiyle ayıklanır; farklı müşteriler korunur. Aynı bina ve bloktaki teslimatlar tek fiziksel durak altında gösterilir. Rota en fazla 300 fiziksel durak kabul eder; OSRM sorguları servis sınırları için 50 koordinatlık parçalara ayrılır ve istekler arasında beklenir.
+Rota ve konum:
+- Kat/daire ayrı saklanır; sokak ve kapı numaraları adres metninde korunur.
+- Geocoder sonucu koordinat önbelleğine alınır ama doğrulanmış sayılmaz. Harita üzerindeki durağı seçip doğru noktaya dokunarak koordinatı onaylamadan durak rotaya eklenmez.
+- Doğrulanmış kayıtlar Nearest Neighbor + 2-opt ve OSRM yol geometrisiyle hesaplanır. Mavi çizgi gerçek yol, kesikli çizgi kuş uçuşu çizgidir.
+- İsim, daire ve kat harita/yol servislerine gönderilmez. OCR ve teslimat verileri cihazda tutulur; OSRM'e yalnızca koordinatlar gider.
 
-Gizlilik ve servis notları:
-- Geocoding sorguları müşteri adını, daireyi, katı ve blok bilgisini çıkarır. OSRM'e yalnızca koordinatlar gönderilir; müşteri ve daire bilgileri cihazdan harita servisine gönderilmez.
-- Harita OpenStreetMap döşemelerini, yol geometrisi OSRM kamu servis uç noktasını kullanır. Bu servisler ağ bağlantısı ve kullanılabilirlik gerektirir, SLA sağlamaz. Yol servisine erişilemezse kuş uçuşu rota açıkça etiketlenir. Uygun üretim kullanımı için kendi barındırılan/kurumsal servis yapılandırılmalıdır.
-- OCR kart sınırı ve alan ayrıştırması sezgiseldir; kayıtları teslimattan önce kontrol edin. GPS başlangıç konumu son bilinen, en fazla 5 dakikalık konum olmalıdır. Geocoder sonuçları ve sokak koordinatlarını haritada doğrulayın.
-- Harita ve navigasyon yönlendirmesi yalnızca koordinat veya müşteri/daire içermeyen adres kullanır. Adres değiştiğinde önbellekteki koordinat ve rota geçersiz kılınır.
-- CI tarafından üretilen APK debug imzası kullanır. Depoda mevcut bir release imzalama anahtarı bulunmadığından, yükleme imza sürekliliği için özgün release keystore ve parolaları güvenli GitHub Secrets üzerinden ayrıca yapılandırılmalıdır. Debug APK mevcut üretim imzasıyla güncelleme olarak kurulamaz.
+CI, Android 15 (API 35) için 30 gün süreli debug APK artifact'i yayımlar. Depoda release keystore bulunmadığından bu APK, mevcut üretim imzasıyla güncelleme olarak kurulamaz; özgün imza anahtarı güvenli GitHub Secrets ile ayrıca sağlanmalıdır.
 
-Yalnızca Aras Prod kullanımı için yetkiniz olan verileri işleyin; ekran yakalama engellerini aşmayın.
+OCR sezgiseldir. Teslimattan önce Manuel Kontrol listesindeki alanları doğrulayın. Yalnızca kullanımına yetkili olduğunuz Aras Prod ekranını paylaşın; ekran yakalama kısıtlamalarını aşmayın.

@@ -39,9 +39,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run tests and build debug APK
+      - name: Run synthetic OCR tests and build debug APK
         working-directory: AkilliKurye
-        run: ./gradlew --no-daemon test assembleDebug
+        run: ./gradlew --no-daemon verifySyntheticOcrSamples assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

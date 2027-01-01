@@ -8,13 +8,14 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Set;
 
 final class DeliveryStore {
     private static final String PREFERENCES = "local";
-    private static final String RECORDS = "deliveries_v2";
+    private static final String RECORDS = "deliveries_v3";
+    private static final String LEGACY_RECORDS = "deliveries_v2";
 
     private DeliveryStore() { }
 
@@ -32,6 +33,22 @@ final class DeliveryStore {
             } catch (JSONException exception) {
                 throw new IllegalStateException("Yerel teslimat kayıtları okunamadı", exception);
             }
+        } else if (preferences.contains(LEGACY_RECORDS)) {
+            try {
+                JSONArray records = new JSONArray(preferences.getString(LEGACY_RECORDS, "[]"));
+                for (int i = 0; i < records.length(); i++) {
+                    JSONObject record = records.optJSONObject(i);
+                    if (record == null) continue;
+                    Delivery delivery = Delivery.fromJson(record);
+                    delivery.needsReview = true;
+                    delivery.hasLocation = false;
+                    delivery.reviewReason = "v0.2 OCR kaydı manuel doğrulama bekliyor";
+                    deliveries.add(delivery);
+                }
+            } catch (JSONException exception) {
+                throw new IllegalStateException("Eski yerel teslimat kayıtları okunamadı", exception);
+            }
+            save(context, deliveries);
         } else {
             Set<String> legacy = preferences.getStringSet("addresses", new HashSet<>());
             for (String address : legacy) {
@@ -59,17 +76,8 @@ final class DeliveryStore {
     static int merge(Context context, List<Delivery> incoming) {
         if (incoming.isEmpty()) return 0;
         List<Delivery> all = load(context);
-        Set<String> seen = new HashSet<>();
-        for (Delivery existing : all) seen.add(existing.duplicateKey());
-        int added = 0;
-        for (Delivery delivery : incoming) {
-            if (delivery.address.isEmpty() && delivery.customer.isEmpty()) continue;
-            if (seen.add(delivery.duplicateKey())) {
-                all.add(delivery);
-                added++;
-            }
-        }
-        if (added > 0) save(context, all);
-        return added;
+        int changes = OcrRecordMerger.merge(all, incoming);
+        if (changes > 0) save(context, all);
+        return changes;
     }
 }
