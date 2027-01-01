@@ -426,7 +426,11 @@ public class MainActivity extends Activity {
 
     private void saveRoadGeometry() {
         JSONArray points = new JSONArray();
-        for (double[] point : roadGeometry) points.put(new JSONArray().put(point[0]).put(point[1]));
+        try {
+            for (double[] point : roadGeometry) points.put(new JSONArray().put(point[0]).put(point[1]));
+        } catch (JSONException exception) {
+            throw new IllegalStateException("Yol geometrisi önbelleğe alınamadı", exception);
+        }
         getSharedPreferences("local", MODE_PRIVATE).edit().putString("road_geometry", points.toString())
                 .putFloat("road_distance", (float) roadDistanceMeters)
                 .putBoolean("has_road_route", hasRoadRoute).apply();
