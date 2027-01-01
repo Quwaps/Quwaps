@@ -18,10 +18,18 @@ dependencies {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
 
-def compileSyntheticOcrTests = tasks.named('compileDebugUnitTestJavaWithJavac')
-tasks.register('verifySyntheticOcrSamples', JavaExec) {
-    dependsOn compileSyntheticOcrTests
-    classpath = files("$buildDir/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes") +
-            compileSyntheticOcrTests.map { it.classpath }
+def verifySyntheticOcrSamples = tasks.register('verifySyntheticOcrSamples', JavaExec) {
     mainClass = 'tr.akillikurye.StopParserContractTest'
+}
+
+afterEvaluate {
+    def compileSyntheticOcrTests = tasks.findByName('compileDebugUnitTestJavaWithJavac')
+    if (compileSyntheticOcrTests == null) {
+        throw new GradleException('Android unit-test Java compiler task was not created')
+    }
+    verifySyntheticOcrSamples.configure {
+            dependsOn compileSyntheticOcrTests
+            classpath = files(compileSyntheticOcrTests.destinationDirectory) +
+                    files(compileSyntheticOcrTests.classpath)
+    }
 }
