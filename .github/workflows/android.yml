@@ -39,9 +39,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
+      - name: Run tests and build debug APK
         working-directory: AkilliKurye
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon test assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
